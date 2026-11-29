@@ -8,9 +8,8 @@ Turn-based online Caro (Gomoku) for the Network Programming course (IT4062E, SoI
 - **Protocol**: our own, over plain TCP sockets, length-prefixed frames — see
   [`docs/protocol.md`](docs/protocol.md).
 
-Status (24/11/2026): milestones M0–M5 reached. Client stages C0–C6 and server stages S0–S8 are
-done: every graded feature works, and the server has been checked with ASan/UBSan, `leaks`,
-malformed requests and a 5-minute load run. Left: the two-machine LAN test. Checkpoint 2 ≈
+Status (29/11/2026): milestones M0–M5 reached, client C0–C6 and server S0–S8 done, LAN test on
+two machines passed on 25/11 (`docs/test_report.md` row 21). Nothing left open. Checkpoint 2:
 01/12/2026. Stage-by-stage progress is in [`docs/progress.md`](docs/progress.md), the test table
 in [`docs/test_report.md`](docs/test_report.md).
 

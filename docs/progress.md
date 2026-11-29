@@ -36,7 +36,7 @@ Checkpoint 2 ≈ 01/12/2026 · code freeze 29/11 evening.
 - [x] **M3** (24/11) full game between two machines; bad moves rejected
 - [x] **M4** (26/11) every ending correct, ELO persists after restart
 - [x] **M5** (28/11) all graded features work
-- [ ] **Code freeze** (29/11) after the full test table passes
+- [x] **Code freeze** (29/11) after the full test table passes
 
 ## Log
 
@@ -301,3 +301,5 @@ Checkpoint 2 ≈ 01/12/2026 · code freeze 29/11 evening.
   stopped during a game, all right. Bot over the LAN from the Mac (20 bots, 60 s) during a GUI
   game: 293 games, 33 464 moves, mean 17.06 ms, P95 29.8 ms, max 222 ms, errors only 404:4 409:1,
   "mutex OK". `docs/test_report.md`: rows 4, 7, 12 and 21 updated, no row open. C6 ticked.
+- 2026-11-29 · Nghĩa · Code freeze: `make` 0 warnings, `make test` 28/28, `docs/test_report.md`
+  23/23 rows done.
