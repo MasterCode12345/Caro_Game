@@ -16,6 +16,8 @@
  *   Outgoing: at most one (the protocol allows one pending per user). States: REQUESTING
  *   (CHALLENGE sent) -> WAITING (got cid, "waiting" dialog) -> CANCELLING (CHALLENGE_CANCEL sent).
  *   It ends with GAME_START, CHALLENGE_DECLINED / _EXPIRED / _CANCELLED, or 200|CHALLENGE_CANCEL.
+ *   The challenger chooses the time per move (15, 30 or 60 s, the "sec" field of CHALLENGE); the
+ *   game's clock still uses the value that comes back in GAME_START, never our own choice.
  *   Incoming: any number at once, one Accept/Decline dialog each, kept by cid.
  *   Dialogs: GtkMessageDialog + "response" signal, never gtk_dialog_run() — it would run a
  *   nested main loop, and code that thinks it waits for the user would then see network events
@@ -70,6 +72,7 @@ typedef struct {
 
 static GtkWidget    *l_user, *l_count, *l_notice, *b_logout, *b_challenge, *tree;
 static GtkWidget    *b_history, *b_leaderboard, *b_quick;
+static GtkWidget    *c_sec;        /* time per move of our next challenge */
 static GtkListStore *store;
 static GHashTable   *invites;      /* cid -> Invite* (incoming) */
 static gboolean      logout_sent;  /* LOGOUT sent, response not received yet */
@@ -77,6 +80,7 @@ static struct {
     OutState   state;
     int        cid;
     char       target[USERNAME_MAX + 1];
+    int        sec;                /* time per move sent in CHALLENGE */
     GtkWidget *dialog;
 } out;                             /* our outgoing challenge */
 static struct {
@@ -92,6 +96,9 @@ static struct {
     GtkListStore *store;           /* owned by the dialog's tree view */
     GtkWidget    *note;
 } lb;
+
+/* The only "sec" values the server accepts in CHALLENGE (§6.2). Item i of c_sec = sec_choices[i]. */
+static const int sec_choices[] = { SEC_PER_MOVE_FAST, SEC_PER_MOVE_NORMAL, SEC_PER_MOVE_SLOW };
 
 /* ---- small helpers ------------------------------------------------------------------------------- */
 
@@ -187,8 +194,9 @@ static gboolean get_selected(char **name, char **status)
 
 static gboolean invite_accepting(gpointer key, gpointer value, gpointer data);
 
-/* Thách đấu: an IDLE player selected, we are in the lobby (not searching), no challenge of ours
- * pending. Tìm trận nhanh: in the lobby, not searching yet, no challenge of ours pending and
+/* Thách đấu and its time per move: an IDLE player selected, we are in the lobby (not searching),
+ * no challenge of ours pending.
+ * Tìm trận nhanh: in the lobby, not searching yet, no challenge of ours pending and
  * no invitation being accepted (its GAME_START is on the way). Đăng xuất: not twice, and not
  * while an accepted invitation's GAME_START is on the way (LOGOUT would then reach the server
  * in a game and get 403). Nothing at all once LOGOUT is sent. */
@@ -200,6 +208,7 @@ static void update_buttons(void)
     char *name = NULL, *status = NULL;
     gboolean ok = idle && get_selected(&name, &status) && strcmp(status, PS_IDLE) == 0;
     gtk_widget_set_sensitive(b_challenge, ok);
+    gtk_widget_set_sensitive(c_sec, ok);
     g_free(name);
     g_free(status);
     gtk_widget_set_sensitive(b_quick, idle && !accepting);
@@ -264,6 +273,19 @@ static void on_player_status(char **f, int n)
 
 /* ---- outgoing challenge ---------------------------------------------------------------------------- */
 
+static void sec_select(int sec)
+{
+    for (guint i = 0; i < G_N_ELEMENTS(sec_choices); i++)
+        if (sec_choices[i] == sec)
+            gtk_combo_box_set_active(GTK_COMBO_BOX(c_sec), (gint)i);
+}
+
+static int sec_selected(void)
+{
+    gint i = gtk_combo_box_get_active(GTK_COMBO_BOX(c_sec));       /* -1 = nothing selected */
+    return i >= 0 && i < (gint)G_N_ELEMENTS(sec_choices) ? sec_choices[i] : SEC_PER_MOVE_NORMAL;
+}
+
 static void out_reset(void)
 {
     if (out.dialog != NULL) {
@@ -273,6 +295,7 @@ static void out_reset(void)
     out.state = OUT_NONE;
     out.cid = 0;
     out.target[0] = '\0';
+    out.sec = 0;
 }
 
 static gboolean out_is(int cid)
@@ -316,7 +339,7 @@ static void show_waiting_dialog(void)
                                           "Đang chờ %s trả lời…", out.target);
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),
         "Bàn %d×%d, %d giây mỗi nước. Lời mời tự hết hạn sau %d giây.",
-        BOARD_SIZE, BOARD_SIZE, SEC_PER_MOVE_NORMAL, CHALLENGE_EXPIRE_SEC);
+        BOARD_SIZE, BOARD_SIZE, out.sec, CHALLENGE_EXPIRE_SEC);
     gtk_dialog_add_button(GTK_DIALOG(d), "Hủy lời mời", GTK_RESPONSE_CANCEL);
     g_signal_connect(d, "response", G_CALLBACK(on_waiting_response), NULL);
     out.dialog = d;
@@ -358,11 +381,12 @@ static void on_challenge_clicked(GtkWidget *w, gpointer data)
     char *name = NULL, *status = NULL;
     if (app.state == SESSION_LOBBY && mm.state == MM_NONE && out.state == OUT_NONE
         && get_selected(&name, &status) && strcmp(status, PS_IDLE) == 0) {
-        char *payload = g_strdup_printf("%s|%s|%d|%d", CMD_CHALLENGE, name, BOARD_SIZE,
-                                        SEC_PER_MOVE_NORMAL);
+        int sec = sec_selected();
+        char *payload = g_strdup_printf("%s|%s|%d|%d", CMD_CHALLENGE, name, BOARD_SIZE, sec);
         if (net_request(payload, on_challenge_reply, NULL)) {
             out.state = OUT_REQUESTING;
             g_strlcpy(out.target, name, sizeof out.target);
+            out.sec = sec;
             notice(NOTE_INFO, "Đang gửi lời mời tới %s…", name);
         }
         g_free(payload);
@@ -945,6 +969,7 @@ void ui_lobby_reset(void)
     lb.pending = FALSE;
     logout_sent = FALSE;
     gtk_list_store_clear(store);
+    sec_select(SEC_PER_MOVE_NORMAL);     /* the next session starts with the default again */
     notice_clear();
 }
 
@@ -1014,7 +1039,7 @@ GtkWidget *ui_lobby_new(void)
     gtk_container_add(GTK_CONTAINER(scroll), tree);
     gtk_box_pack_start(GTK_BOX(page), scroll, TRUE, TRUE, 0);
 
-    /* bottom: notice + quick match + challenge */
+    /* bottom: notice + quick match + time per move + challenge */
     GtkWidget *bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     l_notice = gtk_label_new(NULL);
     gtk_label_set_line_wrap(GTK_LABEL(l_notice), TRUE);
@@ -1024,8 +1049,18 @@ GtkWidget *ui_lobby_new(void)
     b_challenge = gtk_button_new_with_label("Thách đấu");
     gtk_style_context_add_class(gtk_widget_get_style_context(b_challenge), "suggested-action");
     g_signal_connect(b_challenge, "clicked", G_CALLBACK(on_challenge_clicked), NULL);
+    GtkWidget *l_sec = gtk_label_new("Thời gian mỗi nước:");
+    c_sec = gtk_combo_box_text_new();
+    for (guint i = 0; i < G_N_ELEMENTS(sec_choices); i++) {
+        char *item = g_strdup_printf("%d giây", sec_choices[i]);
+        gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(c_sec), item);
+        g_free(item);
+    }
+    sec_select(SEC_PER_MOVE_NORMAL);
     gtk_box_pack_start(GTK_BOX(bottom), l_notice, TRUE, TRUE, 0);
-    gtk_box_pack_end(GTK_BOX(bottom), b_challenge, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(bottom), b_challenge, FALSE, FALSE, 0);     /* pack_end: right to left */
+    gtk_box_pack_end(GTK_BOX(bottom), c_sec, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(bottom), l_sec, FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(bottom), b_quick, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(page), bottom, FALSE, FALSE, 0);
 

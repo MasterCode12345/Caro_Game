@@ -303,3 +303,5 @@ Checkpoint 2 ≈ 01/12/2026 · code freeze 29/11 evening.
   "mutex OK". `docs/test_report.md`: rows 4, 7, 12 and 21 updated, no row open. C6 ticked.
 - 2026-11-29 · Nghĩa · Code freeze: `make` 0 warnings, `make test` 28/28, `docs/test_report.md`
   23/23 rows done.
+- 2026-12-11 · Nghĩa · client: choose 15/30/60 s per move in the lobby (CHALLENGE sec); `make`
+  0 warnings, `make test` 28/28.
